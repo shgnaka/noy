@@ -80,7 +80,7 @@ GitHub のソースから直接インストールできます。
 cargo install --git https://github.com/shgnaka/noy --locked
 ```
 
-crates.io への初回公開後は次のコマンドも利用できます。
+[crates.io の noy](https://crates.io/crates/noy) から最新版をインストールするには、次のコマンドを実行します。
 
 ```sh
 cargo install noy --locked
