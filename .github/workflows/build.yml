@@ -33,11 +33,18 @@ jobs:
     concurrency: noy-release
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
+      check_auth: ${{ steps.config.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: config
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- .github/workflows/build.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -101,3 +108,28 @@ jobs:
           $paths = [Environment]::GetEnvironmentVariable('Path','User') -split ';'
           if (@($paths | Where-Object { $_ -eq $dir }).Count -ne 1) { throw 'Invalid user PATH' }
           if ($env:EXPECTED -and (noy --version) -ne "noy $($env:EXPECTED.Substring(1))") { throw 'Wrong version' }
+
+
+  publish-crate:
+    needs: release
+    if: github.repository == 'shgnaka/noy' && github.event_name == 'push' && (needs.release.outputs.tag != '' || needs.release.outputs.check_auth == 'true')
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    concurrency: noy-crates-io
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: cargo publish --locked --dry-run
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
+      - name: Publish the new GitHub release to crates.io
+        if: needs.release.outputs.tag != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --no-verify

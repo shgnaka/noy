@@ -6,9 +6,10 @@ Cargo.toml の version を新しい X.Y.Z に上げ、 Cargo.lock も更新し�
 
 ## crates.io
 
-GitHub Releases と独立した手動公開です。同じバージョンは上書きできません。初回は crates.io でメールを確認し、新規クレートを公開できる短期トークンを [Actions Secrets](https://github.com/shgnaka/noy/settings/secrets/actions) に CARGO_REGISTRY_TOKEN として保存します。トークンはソース、ログ、ワークフローの入力欄には記入しません。
+同じ [Build noy](https://github.com/shgnaka/noy/actions/workflows/build.yml) の中で、 GitHub Release の作成直後に同じコミットから自動公開します。 Windows のインストール検証も並行して実行します。公開前に `cargo publish --locked --dry-run` でパッケージを検証します。ワークフローだけを変更し、既存のバージョンのまま main に push した場合は、予行と認証確認まで実行します。手動実行では公開しません。
 
-1. main の内容を確認し、必要なら手元で `cargo package --list --locked` と `cargo publish --dry-run --locked` を実行します。
-2. [Publish to crates.io](https://github.com/shgnaka/noy/actions/workflows/crates.yml) の Run workflow から main を選択し、バージョンを v なしで指定します。テストと公開の予行が成功した場合のみアップロードします。
-3. 公開後は初回用トークンを失効させ、 Secret を削除します。以降の更新には noy だけに限定したトークンを使用してください。
-4. `cargo install noy --locked` と `noy --version` で確認し、初回は README の公開予定表記を更新します。
+[Trusted Publishing 設定](https://crates.io/crates/noy/settings) はリポジトリ `shgnaka/noy` 、ファイル名 `build.yml` 、環境 `crates-io` に限定しています。認証には GitHub Actions の OIDC で取得した短期トークンを使います。固定の API トークンは不要です。
+
+両サービスへの公開は別々に確定します。 GitHub Release 作成後に crates.io への公開が失敗したら、まず [バージョン一覧](https://crates.io/crates/noy/versions) を確認します。未公開なら元の実行の「Re-run failed jobs」で失敗したジョブだけを再実行します。全体を再実行すると既存タグのため公開がスキップされます。公開済みのバージョンは上書きできません。
+
+公開後は `cargo install noy --locked` と `noy --version` で確認します。
