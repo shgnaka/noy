@@ -72,6 +72,17 @@ impl Player {
         }
     }
 }
+fn buffer_frames(rate: u32, limits: &cpal::SupportedBufferSize) -> u32 {
+    // One tenth of a second, rounded to the nearest whole frame.
+    let frames = ((u64::from(rate) + 5) / 10).max(1) as u32;
+    match *limits {
+        cpal::SupportedBufferSize::Range { min, max } if max >= min && max > 0 => {
+            frames.clamp(min, max)
+        }
+        _ => frames,
+    }
+}
+
 fn stream<T: SizedSample + FromSample<f32>>(
     d: &cpal::Device,
     c: &cpal::StreamConfig,
@@ -134,14 +145,35 @@ fn main() -> Result<()> {
         return Err("invalid output configuration".into());
     }
     let seed = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
-    let p = Player::new(Noise::new(color, seed), cfg.sample_rate.0, gain);
     let stop = Arc::new(AtomicBool::new(false));
     let signal = stop.clone();
     ctrlc::set_handler(move || signal.store(true, Ordering::Relaxed))?;
     let failed = Arc::new(AtomicBool::new(false));
-    macro_rules! output {($($f:ident:$t:ty),*)=>{match fmt.sample_format(){$(SampleFormat::$f=>stream::<$t>(&d,&cfg,p,failed.clone())?,)*other=>return Err(format!("unsupported format {other:?}").into())}}}
-    let audio =
-        output!(F32:f32,F64:f64,I8:i8,I16:i16,I32:i32,I64:i64,U8:u8,U16:u16,U32:u32,U64:u64);
+    let open = |buffer_size| -> Result<cpal::Stream> {
+        let mut config = cfg.clone();
+        config.buffer_size = buffer_size;
+        let player = Player::new(Noise::new(color, seed), config.sample_rate.0, gain);
+        macro_rules! output {
+            ($($f:ident:$t:ty),*) => {
+                match fmt.sample_format() {
+                    $(SampleFormat::$f => stream::<$t>(&d, &config, player, failed.clone()),)*
+                    other => Err(format!("unsupported format {other:?}").into()),
+                }
+            };
+        }
+        output!(F32:f32,F64:f64,I8:i8,I16:i16,I32:i32,I64:i64,U8:u8,U16:u16,U32:u32,U64:u64)
+    };
+    let frames = buffer_frames(cfg.sample_rate.0, fmt.buffer_size());
+    let audio = match open(cpal::BufferSize::Fixed(frames)) {
+        Ok(audio) => {
+            eprintln!("noy: requested {frames} buffer frames");
+            audio
+        }
+        Err(err) => {
+            eprintln!("noy: {frames} frames failed ({err}); retrying with default buffer");
+            open(cpal::BufferSize::Default)?
+        }
+    };
     audio.play()?;
     let start = Instant::now();
     eprintln!(
@@ -159,6 +191,18 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn buffer_targets_100_ms_within_device_limits() {
+        use cpal::SupportedBufferSize::{Range, Unknown};
+        assert_eq!(buffer_frames(44100, &Unknown), 4410);
+        assert_eq!(buffer_frames(48000, &Unknown), 4800);
+        assert_eq!(buffer_frames(96000, &Unknown), 9600);
+        let limits = Range { min: 1024, max: 4096 };
+        assert_eq!(buffer_frames(48000, &limits), 4096);
+        assert_eq!(buffer_frames(8000, &limits), 1024);
+        assert_eq!(buffer_frames(32000, &limits), 3200);
+    }
+
     #[test]
     fn time() {
         assert_eq!(duration("2m").unwrap().as_secs(), 120);
