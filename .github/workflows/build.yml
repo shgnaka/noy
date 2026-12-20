@@ -1,5 +1,5 @@
 name: Build noy
-on: [push, pull_request, workflow_dispatch]
+on: [push, pull_request, workflow_dispatch, public]
 permissions:
   contents: read
 jobs:
@@ -68,17 +68,24 @@ jobs:
 
   verify-install:
     needs: release
-    if: needs.release.outputs.tag != ''
+    if: "always() && !cancelled() && needs.release.result != 'failure' && !github.event.repository.private && (github.ref == 'refs/heads/main' || needs.release.outputs.tag != '')"
     runs-on: windows-latest
+    strategy:
+      matrix:
+        shell: [powershell, pwsh]
     steps:
-      - uses: actions/checkout@v4
-      - name: Install twice and check PATH in Windows PowerShell
-        shell: powershell
+      - name: Install and update from public URLs
+        shell: ${{ matrix.shell }}
         env:
-          GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ needs.release.outputs.tag }}
         run: |
-          $script = gh api -H 'Accept: application/vnd.github.raw+json' repos/shgnaka/noy/contents/install.ps1?ref=main
-          if ($LASTEXITCODE) { throw 'Cannot fetch installer' }
-          1..2 | ForEach-Object { & ([scriptblock]::Create(($script -join "`n"))) }
-          if ((noy --version) -ne "noy $($env:EXPECTED.Substring(1))") { throw 'Wrong version' }
+          $ErrorActionPreference = 'Stop'
+          1..2 | ForEach-Object {
+            irm https://raw.githubusercontent.com/shgnaka/noy/main/install.ps1 | iex
+            if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
+          }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\noy'
+          if ((Get-Command noy).Source -ne (Join-Path $dir 'noy.exe')) { throw 'Wrong executable' }
+          $paths = [Environment]::GetEnvironmentVariable('Path','User') -split ';'
+          if (@($paths | Where-Object { $_ -eq $dir }).Count -ne 1) { throw 'Invalid user PATH' }
+          if ($env:EXPECTED -and (noy --version) -ne "noy $($env:EXPECTED.Substring(1))") { throw 'Wrong version' }

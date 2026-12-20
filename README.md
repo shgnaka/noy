@@ -4,10 +4,10 @@ Windows ・ Linux ・ macOS の既定の出力機器でノイズをリアルタ�
 
 ## Windows x64 へのインストールと更新
 
-非公開リポジトリを読めるアカウントで GitHub CLI にログインしてください。初回のみ、未導入なら `winget install --id GitHub.cli -e` を実行し、ターミナルを開き直して `gh auth login` を実行します。以下のコマンドは main の [install.ps1](install.ps1) を取得して実行します。
+Windows PowerShell 5.1 または PowerShell 7 で次の 1 行を実行します。 GitHub へのログイン、 GitHub CLI 、管理者権限は不要です。コマンドは [install.ps1](install.ps1) を取得して実行します。
 
 ```powershell
-$s = gh api -H 'Accept: application/vnd.github.raw+json' 'repos/shgnaka/noy/contents/install.ps1?ref=main'; if ($LASTEXITCODE -eq 0) { & ([scriptblock]::Create(($s -join "`n"))) }
+irm https://raw.githubusercontent.com/shgnaka/noy/main/install.ps1 | iex
 ```
 
 [最新リリース](https://github.com/shgnaka/noy/releases/latest) の実行ファイルを SHA256SUMS と照合し、 `%LOCALAPPDATA%\Programs\noy` に配置します。ユーザーと現在のセッションの PATH に追加します。更新時は再生を停止し、同じコマンドを再実行してください。
