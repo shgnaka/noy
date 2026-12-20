@@ -2,6 +2,20 @@
 
 Windows ・ Linux ・ macOS の既定の出力機器でノイズをリアルタイム再生します。音声ファイルの保存や通信は行いません。最初は出力機器の音量を下げてください。
 
+## Windows x64 へのインストールと更新
+
+非公開リポジトリを読めるアカウントで GitHub CLI にログインしてください。初回のみ、未導入なら `winget install --id GitHub.cli -e` を実行し、ターミナルを開き直して `gh auth login` を実行します。以下のコマンドは main の [install.ps1](install.ps1) を取得して実行します。
+
+```powershell
+$s = gh api -H 'Accept: application/vnd.github.raw+json' 'repos/shgnaka/noy/contents/install.ps1?ref=main'; if ($LASTEXITCODE -eq 0) { & ([scriptblock]::Create(($s -join "`n"))) }
+```
+
+[最新リリース](https://github.com/shgnaka/noy/releases/latest) の実行ファイルを SHA256SUMS と照合し、 `%LOCALAPPDATA%\Programs\noy` に配置します。ユーザーと現在のセッションの PATH に追加します。更新時は再生を停止し、同じコマンドを再実行してください。
+
+## リリース手順
+
+Cargo.toml の version を新しい X.Y.Z に上げ、 Cargo.lock も更新して main に push します。全 OS のビルドとテストに成功すると、未作成のタグ vX.Y.Z とリリースを作成します。同じバージョンの通常の push では再公開しません。バージョンに一致する新しいタグを直接 push しても公開できます。公開後は Windows でインストールを検証します。
+
 ## 使い方
 
 Windows の PowerShell では展開先で ` .\noy.exe pink ` を実行します。インストール後は次のように使えます。

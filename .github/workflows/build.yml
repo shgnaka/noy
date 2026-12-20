@@ -23,3 +23,62 @@ jobs:
             target/release/noy
             target/release/noy.exe
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: noy-release
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            [[ $GITHUB_REF_NAME == "$tag" ]] || exit 1
+          elif git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "$tag already tagged. Skipping."
+            exit 0
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          mkdir dist
+          cp artifacts/noy-Windows-X64/noy.exe dist/noy-Windows-X64.exe
+          for file in artifacts/noy-{Linux,macOS}-*/noy; do
+            name=$(basename "$(dirname "$file")")
+            chmod +x "$file"
+            tar -czf "dist/$name.tar.gz" -C "$(dirname "$file")" noy
+          done
+          (cd dist && sha256sum *.exe *.tar.gz > SHA256SUMS)
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "noy $tag" --generate-notes
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  verify-install:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install twice and check PATH in Windows PowerShell
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.release.outputs.tag }}
+        run: |
+          $script = gh api -H 'Accept: application/vnd.github.raw+json' repos/shgnaka/noy/contents/install.ps1?ref=main
+          if ($LASTEXITCODE) { throw 'Cannot fetch installer' }
+          1..2 | ForEach-Object { & ([scriptblock]::Create(($script -join "`n"))) }
+          if ((noy --version) -ne "noy $($env:EXPECTED.Substring(1))") { throw 'Wrong version' }
