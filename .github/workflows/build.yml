@@ -70,12 +70,24 @@ jobs:
     needs: release
     if: "always() && !cancelled() && needs.release.result != 'failure' && !github.event.repository.private && (github.ref == 'refs/heads/main' || needs.release.outputs.tag != '')"
     runs-on: windows-latest
-    strategy:
-      matrix:
-        shell: [powershell, pwsh]
     steps:
-      - name: Install and update from public URLs
-        shell: ${{ matrix.shell }}
+      - name: Install and update using powershell
+        shell: powershell
+        env:
+          EXPECTED: ${{ needs.release.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          1..2 | ForEach-Object {
+            irm https://raw.githubusercontent.com/shgnaka/noy/main/install.ps1 | iex
+            if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
+          }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\noy'
+          if ((Get-Command noy).Source -ne (Join-Path $dir 'noy.exe')) { throw 'Wrong executable' }
+          $paths = [Environment]::GetEnvironmentVariable('Path','User') -split ';'
+          if (@($paths | Where-Object { $_ -eq $dir }).Count -ne 1) { throw 'Invalid user PATH' }
+          if ($env:EXPECTED -and (noy --version) -ne "noy $($env:EXPECTED.Substring(1))") { throw 'Wrong version' }
+      - name: Install and update using pwsh
+        shell: pwsh
         env:
           EXPECTED: ${{ needs.release.outputs.tag }}
         run: |
